@@ -13,6 +13,7 @@ const db = require('../db');
 const { requireLogin, requireRole } = require('../middleware/auth');
 const { validateComplaint, STATUSES } = require('../utils/validate');
 const { sendMail } = require('../utils/mailer');
+const { checkStatusChange } = require('../utils/lifecycle');
 
 const router = express.Router();
 
@@ -214,7 +215,8 @@ router.put('/:id/assign', requireRole('warden'), async (req, res) => {
 
 // API 10: change status. Body: { status, message? }
 //   staff  -> can set 'in_progress' or 'resolved' on complaints assigned to them
-//   warden -> can set any status (for example 'closed' after checking the work)
+//   warden -> can close a complaint, or re-open a closed one
+//   The allowed moves are listed in utils/lifecycle.js
 router.put('/:id/status', requireRole('staff', 'warden'), async (req, res) => {
   const { status, message } = req.body;
   if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid status' });
@@ -231,9 +233,9 @@ router.put('/:id/status', requireRole('staff', 'warden'), async (req, res) => {
         return res.status(403).json({ error: 'Staff can only mark In Progress or Resolved' });
       }
     }
-    if (complaint.status === status) {
-      return res.status(400).json({ error: `Already ${status}` });
-    }
+    // Follow the complaint lifecycle (see utils/lifecycle.js)
+    const lifecycleError = checkStatusChange(req.user.role, complaint.status, status);
+    if (lifecycleError) return res.status(400).json({ error: lifecycleError });
 
     await db.query('UPDATE complaints SET status = ? WHERE id = ?', [status, complaint.id]);
     const note = message && message.trim() ? message.trim().slice(0, 400) : `Status changed to ${status}`;

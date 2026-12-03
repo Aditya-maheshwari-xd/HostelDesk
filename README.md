@@ -22,6 +22,8 @@ A full-stack web app where hostel students raise complaints (electrical, plumbin
 open ──(warden assigns)──> assigned ──(staff)──> in_progress ──(staff)──> resolved ──(warden)──> closed
 ```
 
+The server enforces this order (`server/utils/lifecycle.js`): staff can only move their own tasks forward (`assigned → in_progress → resolved`, or straight to `resolved`), the warden can close a complaint from any state and re-open a closed one, and `assigned` is only set through the assign API. Any other change returns `400` with a message such as `Cannot change a complaint from closed to in_progress`.
+
 ## Database (normalized MySQL schema)
 
 | Table | Purpose |
@@ -69,6 +71,15 @@ npm install
 npm run dev               # open http://localhost:5173
 ```
 
+### Run the tests
+
+```bash
+cd server
+npm test                  # lifecycle rules + status API (uses a fake database, no MySQL needed)
+```
+
+GitHub Actions runs these tests and builds the React app on every push.
+
 ### Demo accounts (password: `password123`)
 
 | Role | Email |
@@ -90,7 +101,8 @@ HostelDesk/
 │   ├── routes/auth.js           # register, login
 │   ├── routes/complaints.js     # complaint APIs
 │   ├── routes/lookups.js        # categories, staff list
-│   └── utils/                   # validation, email
+│   ├── utils/                   # validation, lifecycle rules, email
+│   └── test/                    # node:test unit and API tests
 └── client/                      # React app
     └── src/
         ├── App.jsx              # login page or dashboard
