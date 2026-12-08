@@ -11,7 +11,7 @@
 const express = require('express');
 const db = require('../db');
 const { requireLogin, requireRole } = require('../middleware/auth');
-const { validateComplaint, STATUSES } = require('../utils/validate');
+const { toText, validateComplaint, STATUSES } = require('../utils/validate');
 const { sendMail } = require('../utils/mailer');
 const { checkStatusChange } = require('../utils/lifecycle');
 
@@ -79,7 +79,8 @@ router.post('/', requireRole('student'), async (req, res) => {
 
 // API 6: list complaints. Optional query params: ?status=open&category=2&search=fan
 router.get('/', async (req, res) => {
-  const { status, category, search } = req.query;
+  const { status, category } = req.query;
+  const search = toText(req.query.search); // ?search=a&search=b arrives as an array
 
   // We build the WHERE part step by step. "params" holds the values for each "?".
   const conditions = [];
@@ -103,9 +104,9 @@ router.get('/', async (req, res) => {
     conditions.push('c.category_id = ?');
     params.push(Number(category));
   }
-  if (search && search.trim()) {
+  if (search) {
     conditions.push('(c.title LIKE ? OR c.description LIKE ? OR s.room_no LIKE ?)');
-    const like = `%${search.trim()}%`;
+    const like = `%${search}%`;
     params.push(like, like, like);
   }
 
@@ -218,7 +219,8 @@ router.put('/:id/assign', requireRole('warden'), async (req, res) => {
 //   warden -> can close a complaint, or re-open a closed one
 //   The allowed moves are listed in utils/lifecycle.js
 router.put('/:id/status', requireRole('staff', 'warden'), async (req, res) => {
-  const { status, message } = req.body;
+  const { status } = req.body;
+  const message = toText(req.body.message);
   if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid status' });
 
   try {
@@ -238,7 +240,7 @@ router.put('/:id/status', requireRole('staff', 'warden'), async (req, res) => {
     if (lifecycleError) return res.status(400).json({ error: lifecycleError });
 
     await db.query('UPDATE complaints SET status = ? WHERE id = ?', [status, complaint.id]);
-    const note = message && message.trim() ? message.trim().slice(0, 400) : `Status changed to ${status}`;
+    const note = message ? message.slice(0, 400) : `Status changed to ${status}`;
     await addHistory(complaint.id, req.user.id, note, status);
 
     sendMail(complaint.student_email, `Complaint #${complaint.id} is now ${status}`,
@@ -253,7 +255,7 @@ router.put('/:id/status', requireRole('staff', 'warden'), async (req, res) => {
 
 // API 11: add a comment. Body: { message }
 router.post('/:id/comments', async (req, res) => {
-  const message = (req.body.message || '').trim();
+  const message = toText(req.body.message);
   if (message.length < 2) return res.status(400).json({ error: 'Comment is too short' });
   if (message.length > 500) return res.status(400).json({ error: 'Comment is too long (max 500)' });
 

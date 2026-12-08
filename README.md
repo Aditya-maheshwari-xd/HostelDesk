@@ -75,7 +75,7 @@ npm run dev               # open http://localhost:5173
 
 ```bash
 cd server
-npm test                  # lifecycle rules + status API (uses a fake database, no MySQL needed)
+npm test                  # lifecycle rules, status API, bad input (uses a fake database, no MySQL needed)
 ```
 
 GitHub Actions runs these tests and builds the React app on every push.
