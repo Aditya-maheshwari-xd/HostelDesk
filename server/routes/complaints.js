@@ -11,7 +11,7 @@
 const express = require('express');
 const db = require('../db');
 const { requireLogin, requireRole } = require('../middleware/auth');
-const { toText, validateComplaint, STATUSES } = require('../utils/validate');
+const { toText, toId, validateComplaint, STATUSES } = require('../utils/validate');
 const { sendMail } = require('../utils/mailer');
 const { checkStatusChange } = require('../utils/lifecycle');
 
@@ -64,7 +64,7 @@ router.post('/', requireRole('student'), async (req, res) => {
   try {
     const [result] = await db.query(
       'INSERT INTO complaints (student_id, category_id, title, description) VALUES (?, ?, ?, ?)',
-      [req.user.id, Number(category_id), title.trim(), description.trim()]
+      [req.user.id, toId(category_id), title.trim(), description.trim()]
     );
     await addHistory(result.insertId, req.user.id, 'Complaint raised', 'open');
     res.status(201).json({ id: result.insertId, message: 'Complaint submitted' });
@@ -79,7 +79,8 @@ router.post('/', requireRole('student'), async (req, res) => {
 
 // API 6: list complaints. Optional query params: ?status=open&category=2&search=fan
 router.get('/', async (req, res) => {
-  const { status, category } = req.query;
+  const { status } = req.query;
+  const categoryId = toId(req.query.category); // null for ?category=abc or a repeated param
   const search = toText(req.query.search); // ?search=a&search=b arrives as an array
 
   // We build the WHERE part step by step. "params" holds the values for each "?".
@@ -100,9 +101,9 @@ router.get('/', async (req, res) => {
     conditions.push('c.status = ?');
     params.push(status);
   }
-  if (category) {
+  if (categoryId) {
     conditions.push('c.category_id = ?');
-    params.push(Number(category));
+    params.push(categoryId);
   }
   if (search) {
     conditions.push('(c.title LIKE ? OR c.description LIKE ? OR s.room_no LIKE ?)');
@@ -181,7 +182,8 @@ router.get('/:id', async (req, res) => {
 
 // API 9: warden assigns a complaint to a staff member. Body: { staff_id }
 router.put('/:id/assign', requireRole('warden'), async (req, res) => {
-  const staffId = Number(req.body.staff_id);
+  const staffId = toId(req.body.staff_id);
+  if (!staffId) return res.status(400).json({ error: 'Choose a valid staff member' });
   try {
     const complaint = await findComplaint(req.params.id);
     if (!complaint) return res.status(404).json({ error: 'Complaint not found' });

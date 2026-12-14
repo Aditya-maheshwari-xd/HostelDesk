@@ -9,6 +9,19 @@ function toText(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// Ids (category, staff) arrive from the browser as numbers or as text like "3".
+// Number('abc') or Number(undefined) is NaN, and mysql2 writes NaN into the SQL as a
+// bare word (category_id = NaN), which MySQL reads as a column name and fails with 500.
+// So we only accept a whole number from 1 up to the largest INT MySQL can store,
+// and turn anything else (text, arrays, true, blanks) into null.
+const MAX_ID = 2147483647;
+function toId(value) {
+  const text = typeof value === 'number' ? String(value) : toText(value);
+  if (!/^\d+$/.test(text)) return null;
+  const id = Number(text);
+  return id >= 1 && id <= MAX_ID ? id : null;
+}
+
 function isEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
@@ -31,10 +44,10 @@ function validateComplaint({ title, description, category_id }) {
   if (toText(title).length < 5) return 'Title must be at least 5 characters';
   if (title.length > 150) return 'Title is too long (max 150)';
   if (toText(description).length < 10) return 'Description must be at least 10 characters';
-  if (!Number.isInteger(Number(category_id))) return 'Choose a category';
+  if (!toId(category_id)) return 'Choose a category';
   return null;
 }
 
 const STATUSES = ['open', 'assigned', 'in_progress', 'resolved', 'closed'];
 
-module.exports = { toText, validateRegister, validateLogin, validateComplaint, STATUSES };
+module.exports = { toText, toId, validateRegister, validateLogin, validateComplaint, STATUSES };

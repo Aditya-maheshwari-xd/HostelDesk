@@ -124,3 +124,47 @@ test('a non-text status note falls back to the default note and is saved in the 
   const history = queries.find((q) => q.sql.includes('INSERT INTO complaint_updates'));
   assert.deepEqual(history.params, [1, staff.id, 'Status changed to in_progress', 'in_progress']);
 });
+
+// Ids that are not whole numbers used to reach MySQL as NaN (category_id = NaN),
+// which MySQL reads as a column name, so the request failed with a 500.
+const warden = { id: 1, name: 'Warden', role: 'warden' };
+const sentNaN = () => queries.some((q) => (q.params || []).some((p) => Number.isNaN(p)));
+
+for (const query of ['category=abc', 'category=1&category=2', 'category=1.5']) {
+  test(`a bad category filter (?${query}) is ignored instead of breaking the list`, async () => {
+    const res = await call('GET', `/api/complaints?${query}`, { user: student });
+    assert.equal(res.status, 200);
+    assert.equal(sentNaN(), false);
+    assert.ok(!queries[0].sql.includes('c.category_id = ?'));
+  });
+}
+
+test('a valid category filter is still applied as a number', async () => {
+  const res = await call('GET', '/api/complaints?category=2', { user: student });
+  assert.equal(res.status, 200);
+  assert.deepEqual(queries[0].params, [student.id, 2]);
+});
+
+for (const [label, body] of [['a missing', {}], ['a non-number', { staff_id: 'abc' }], ['a list as', { staff_id: [7] }]]) {
+  test(`assigning with ${label} staff id is rejected before touching the database`, async () => {
+    const res = await call('PUT', '/api/complaints/1/assign', { user: warden, body });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Choose a valid staff member');
+    assert.equal(queries.length, 0);
+  });
+}
+
+test('the staff id from the assign dropdown (text) is looked up as a number', async () => {
+  await call('PUT', '/api/complaints/1/assign', { user: warden, body: { staff_id: '7' } });
+  const lookup = queries.find((q) => q.sql.includes("role = 'staff'"));
+  assert.deepEqual(lookup.params, [7]);
+});
+
+for (const value of ['', true, 0, '2147483648']) {
+  test(`a complaint with category ${JSON.stringify(value)} is rejected`, async () => {
+    const res = await call('POST', '/api/complaints', { user: student, body: { ...validComplaint, category_id: value } });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Choose a category');
+    assert.equal(queries.length, 0);
+  });
+}
