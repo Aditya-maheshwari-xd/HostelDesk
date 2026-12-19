@@ -22,15 +22,30 @@ function toId(value) {
   return id >= 1 && id <= MAX_ID ? id : null;
 }
 
+// Longest values the users table can hold (database/schema.sql). MySQL refuses a longer
+// value with "Data too long for column", which reached the student as a 500
+// "Something went wrong" after the password was already hashed. VARCHAR(n) counts
+// characters, so we count characters too (Array.from keeps an emoji or a Hindi letter
+// that needs two JavaScript units as one).
+const MAX_NAME = 100;
+const MAX_EMAIL = 150;
+const MAX_ROOM_NO = 20;
+function charCount(text) {
+  return Array.from(text).length;
+}
+
 function isEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function validateRegister({ name, email, password, room_no }) {
   if (toText(name).length < 2) return 'Name must be at least 2 characters';
+  if (charCount(toText(name)) > MAX_NAME) return `Name is too long (max ${MAX_NAME})`;
   if (!isEmail(email)) return 'Enter a valid email';
+  if (charCount(email) > MAX_EMAIL) return `Email is too long (max ${MAX_EMAIL})`;
   if (typeof password !== 'string' || password.length < 6) return 'Password must be at least 6 characters';
   if (toText(room_no) === '') return 'Room number is required';
+  if (charCount(toText(room_no)) > MAX_ROOM_NO) return `Room number is too long (max ${MAX_ROOM_NO})`;
   return null;
 }
 
